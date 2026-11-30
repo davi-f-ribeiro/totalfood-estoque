@@ -49,6 +49,8 @@ static const char DEFAULT_TEMPLATE[] = R"ZPL(^XA
 ^FO16,304^GB448,3,3^FS
 ^FX --- Responsavel e empresa ---
 ^FO16,316^A0N,24,20^FB448,1,0,L^FDRESP.: %responsavel%^FS
+^FX --- Numeracao quando o peso e dividido: 1 de 5, 2 de 5... ---
+^FO300,344^A0N,30,26^FB164,1,0,R^FD%etiqueta_seq%^FS
 ^FO16,350^A0N,22,20^FDTOTAL FOOD ALIMENTOS^FS
 ^FO16,376^A0N,20,18^FDCNPJ: 17.053.741/0001-33^FS
 ^FO16,400^A0N,20,18^FDRUA MÁRIO GUEDES, 50^FS
@@ -86,6 +88,8 @@ static const char DEFAULT_TEMPLATE_DESPACHO[] = R"ZPL(^XA
 ^FO16,306^GB448,3,3^FS
 ^FX --- Rodape: igual a etiqueta de camara fria ---
 ^FO16,316^A0N,24,20^FB448,1,0,L^FDRESP.: %responsavel%^FS
+^FX --- Numeracao quando o peso e dividido: 1 de 5, 2 de 5... ---
+^FO300,344^A0N,30,26^FB164,1,0,R^FD%etiqueta_seq%^FS
 ^FO16,350^A0N,22,20^FDTOTAL FOOD ALIMENTOS^FS
 ^FO16,376^A0N,20,18^FDCNPJ: 17.053.741/0001-33^FS
 ^FO16,400^A0N,20,18^FDRUA MÁRIO GUEDES, 50^FS

@@ -38,7 +38,7 @@
 #include "web_pages.h"
 #include "logo_png.h"
 
-#define FW_VERSION    "1.7.0"
+#define FW_VERSION    "1.8.0"
 #define AP_NAME       "Etiqueta-Setup"
 #define AP_PASSWORD   "etiqueta"          // senha do Wi-Fi do portal cativo (mín. 8)
 #define ADMIN_USER    "admin"
@@ -69,7 +69,6 @@ enum LedColor { LED_OFF, LED_WIFI, LED_PORTAL, LED_NO_PRINTER, LED_READY, LED_PR
 struct LabelType {
   const char* id;          // usado na API (?tipo=...)
   const char* tplKey;      // chave do modelo na NVS
-  const char* lastKey;     // chave dos últimos valores na NVS
   const char* def;         // modelo padrão embutido no firmware
   String      tpl;         // modelo atual
 };
@@ -99,10 +98,10 @@ struct Settings {
 
 Preferences prefs;
 
-// Tipos de etiqueta: cada um tem o próprio modelo e os próprios últimos valores
+// Tipos de etiqueta: cada um tem o próprio modelo
 LabelType labels[] = {
-  { "camara",   "tpl",      "last",      DEFAULT_TEMPLATE,          "" },
-  { "despacho", "tpl_desp", "last_desp", DEFAULT_TEMPLATE_DESPACHO, "" },
+  { "camara",   "tpl",      DEFAULT_TEMPLATE,          "" },
+  { "despacho", "tpl_desp", DEFAULT_TEMPLATE_DESPACHO, "" },
 };
 
 static void loadSettings() {
@@ -175,7 +174,7 @@ static bool validFieldName(const String& n) {
 // Campos calculados pelo firmware (não aparecem na tela)
 static bool isComputedField(const String& n) {
   return n == "produto_y" || n == "produto_h" || n == "produto_w" || n == "produto_linhas" ||
-         n == "destino_y" || n == "destino_h" || n == "destino_w";
+         n == "destino_y" || n == "destino_h" || n == "destino_w" || n == "etiqueta_seq";
 }
 
 // Lista os campos %nome% na ordem em que aparecem (sem repetir)
@@ -342,31 +341,6 @@ static void rememberDestino(const String& d) {
 static LabelType& labelById(const String& id) {
   for (auto& lt : labels) if (id == lt.id) return lt;
   return labels[0];
-}
-
-// Últimos valores usados (voltam preenchidos na próxima impressão)
-static std::map<String, String> loadLast(const char* key) {
-  std::map<String, String> m;
-  String s = prefs.getString(key, "");
-  int i = 0;
-  while (i < (int)s.length()) {
-    int e = s.indexOf('\x1e', i); if (e < 0) e = s.length();
-    int k = s.indexOf('\x1f', i);
-    if (k > i && k < e) m[s.substring(i, k)] = s.substring(k + 1, e);
-    i = e + 1;
-  }
-  return m;
-}
-
-// Data e hora da manipulação não são guardadas: a tela sempre as preenche com o
-// momento atual, e gravá-las faria cada impressão escrever na flash.
-static void saveLast(const char* key, const std::map<String, String>& m) {
-  String s;
-  for (auto& kv : m) {
-    if (isComputedField(kv.first) || kv.first == "manipulacao" || kv.first == "hora_manipulacao") continue;
-    s += kv.first; s += '\x1f'; s += kv.second; s += '\x1e';
-  }
-  if (s != prefs.getString(key, "")) prefs.putString(key, s);   // evita gravar à toa
 }
 
 // --------------------------- Status da impressora ---------------------------
@@ -563,23 +537,82 @@ static void handleLogo() {
   server.send_P(200, "image/png", (const char*)LOGO_PNG, sizeof(LOGO_PNG));
 }
 
+// Data dd/mm/aaaa (como vem da tela) em aaaammdd, para comparar; 0 se vazia ou inválida
+static long dateKey(const String& b) {
+  if (b.length() != 10 || b[2] != '/' || b[5] != '/') return 0;
+  long d = b.substring(0, 2).toInt(), m = b.substring(3, 5).toInt(), y = b.substring(6, 10).toInt();
+  if (d < 1 || d > 31 || m < 1 || m > 12 || y < 2000) return 0;
+  return y * 10000 + m * 100 + d;
+}
+
+// Divide o peso entre n etiquetas (ex.: 100 KG em 5 -> 20 KG cada; a última leva o resto).
+// Conta em inteiros na casa decimal digitada, para não perder décimos. Falso se o peso
+// não for um número positivo com até 3 casas decimais e uma unidade curta (KG, G).
+static bool splitWeight(const String& peso, int n, std::vector<String>& out) {
+  out.clear();
+  String s = peso;
+  s.trim();
+  String num;
+  int i = 0, L = s.length();
+  while (i < L && (isdigit((unsigned char)s[i]) || s[i] == '.' || s[i] == ',')) num += s[i++];
+  String unit = s.substring(i);
+  unit.trim();
+  if (n < 2 || num.length() == 0 || unit.length() > 4) return false;
+  for (int k = 0; k < (int)unit.length(); k++) if (!isalpha((unsigned char)unit[k])) return false;
+  int seps = 0, lastSep = -1;
+  char sep = ',';
+  for (int k = 0; k < (int)num.length(); k++)
+    if (num[k] == '.' || num[k] == ',') { seps++; lastSep = k; sep = num[k]; }
+  if (seps > 1) return false;                   // não dá para saber qual é o separador decimal
+  String digits = num;
+  int dec = 0;
+  if (seps == 1) {
+    dec = num.length() - lastSep - 1;
+    digits = num.substring(0, lastSep) + num.substring(lastSep + 1);
+  }
+  if (dec > 3 || digits.length() == 0 || digits.length() > 9) return false;
+  long long total = 0;
+  for (int k = 0; k < (int)digits.length(); k++) total = total * 10 + (digits[k] - '0');
+  if (total <= 0) return false;
+  long long base = total / n;
+  if (base <= 0) return false;
+  long long unidade = 1;
+  for (int k = 0; k < dec; k++) unidade *= 10;
+  for (int k = 1; k <= n; k++) {
+    long long v = (k < n) ? base : total - base * (n - 1);
+    char a[24], b[8];
+    snprintf(a, sizeof a, "%lld", v / unidade);
+    String r = a;
+    if (dec) {
+      snprintf(b, sizeof b, "%0*lld", dec, v % unidade);
+      r += sep;
+      r += b;
+    }
+    if (unit.length()) { r += ' '; r += unit; }
+    out.push_back(r);
+  }
+  return true;
+}
+
 // --- API de impressão ---
 static void handleFields() {
   LabelType& lt = labelById(server.arg("tipo"));
-  auto last = loadLast(lt.lastKey);
   String j = "{\"tipo\":\"" + String(lt.id) + "\",\"fields\":[";
   bool first = true;
   for (auto& f : templateFields(lt.tpl)) {
     if (!first) j += ',';
     first = false;
-    j += "{\"n\":\"" + jsonEsc(f) + "\",\"v\":\"" + jsonEsc(last[f]) + "\"}";
+    j += "{\"n\":\"" + jsonEsc(f) + "\"}";
   }
-  String copies = last["__copias"];
-  j += "],\"copias\":" + String(copies.length() ? copies.toInt() : 1) + "}";
+  j += "]}";
   sendJson(200, j);
 }
 
 static void handlePrint() {
+  // Validade não pode ser anterior à manipulação (a tela também impede; o firmware confere de novo)
+  long dm = dateKey(sanitize(server.arg("manipulacao")));
+  long dv = dateKey(sanitize(server.arg("validade")));
+  if (dm && dv && dv < dm) { sendMsg(400, false, "A validade não pode ser anterior à data de manipulação."); return; }
   if (wmsQueueBusy()) { sendMsg(409, false, "Fila do TotalFood em execução. Aguarde terminar."); return; }
   if (updating) { sendMsg(503, false, "O sistema está sendo atualizado. Tente de novo em instantes."); return; }
   if (!usbPrinterReady()) { sendMsg(503, false, "A impressora não está conectada. Confira o cabo USB e tente de novo."); return; }
@@ -593,15 +626,37 @@ static void handlePrint() {
   if (lt.tpl.indexOf("%produto_h%") >= 0) fitProduct(vals);
   if (lt.tpl.indexOf("%destino_h%") >= 0) fitDestino(vals);
 
-  String zpl = renderLabel(lt.tpl, vals, copies);
-  if (!usbPrinterSend((const uint8_t*)zpl.c_str(), zpl.length(), 5000)) {
-    sendMsg(503, false, "Não foi possível enviar para a impressora. Tente de novo.");
+  // Dividir o peso: uma etiqueta por unidade, cada uma com a sua parte e "1 de N"...
+  bool divide = server.arg("dividir") == "1" && copies > 1 && vals["peso_liq"].length() > 0;
+  std::vector<String> pesos;
+  if (divide && !splitWeight(vals["peso_liq"], copies, pesos)) {
+    sendMsg(400, false, "Não consegui dividir o peso \"" + vals["peso_liq"] +
+                        "\". Use um valor como 100 ou 100,5 KG, ou desmarque Dividir o peso.");
     return;
   }
-  vals["__copias"] = String(copies);
-  saveLast(lt.lastKey, vals);
+
+  if (divide) {
+    for (int k = 0; k < copies; k++) {
+      std::map<String, String> v = vals;
+      v["peso_liq"] = pesos[k];
+      v["etiqueta_seq"] = String(k + 1) + " de " + String(copies);
+      String zpl = renderLabel(lt.tpl, v, 1);
+      if (!usbPrinterSend((const uint8_t*)zpl.c_str(), zpl.length(), 5000)) {
+        if (k == 0) sendMsg(503, false, "Não foi possível enviar para a impressora. Tente de novo.");
+        else sendMsg(503, false, "Enviadas " + String(k) + " de " + String(copies) +
+                                 " etiquetas. Confira a impressora antes de imprimir o restante.");
+        return;
+      }
+    }
+  } else {
+    String zpl = renderLabel(lt.tpl, vals, copies);
+    if (!usbPrinterSend((const uint8_t*)zpl.c_str(), zpl.length(), 5000)) {
+      sendMsg(503, false, "Não foi possível enviar para a impressora. Tente de novo.");
+      return;
+    }
+  }
   if (vals.count("destino")) rememberDestino(vals["destino"]);
-  Serial.printf("[web] etiqueta %s enviada (%d cópia(s), %u bytes)\n", lt.id, copies, zpl.length());
+  Serial.printf("[web] etiqueta %s enviada (%d cópia(s)%s)\n", lt.id, copies, divide ? ", peso dividido" : "");
 
   String msg = copies == 1 ? String("1 etiqueta enviada para a impressora.")
                            : String(copies) + " etiquetas enviadas para a impressora.";
@@ -1096,6 +1151,9 @@ void setup() {
 
   prefs.begin("etq", false);
   loadSettings();
+  // Versões antigas gravavam os últimos valores na flash; agora ficam no navegador.
+  prefs.remove("last");
+  prefs.remove("last_desp");
 
   usbPrinterBegin();
   setupWifi();
