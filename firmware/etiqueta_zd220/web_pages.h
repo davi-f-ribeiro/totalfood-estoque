@@ -138,8 +138,10 @@ static const char PAGE_INDEX_A[] = R"HTML(
   </section>
   <section class="panel">
     <label>Quantidade<input id="copias" name="copias" class="qty" type="number" min="1" max="999" value="1" inputmode="numeric" required></label>
-    <label class="check"><input type="checkbox" id="dividir" name="dividir" value="1" checked>Dividir o peso entre as etiquetas</label>
-    <p class="hint">Ex.: 100 KG em 5 etiquetas sai 20 KG em cada uma, marcadas "1 de 5" a "5 de 5".</p>
+    <div id="dividirBox" hidden>
+      <label class="check"><input type="checkbox" id="dividir" name="dividir" value="1" checked>Dividir o peso entre as etiquetas</label>
+      <p class="hint">Ex.: 100 KG em 5 etiquetas sai 20 KG em cada uma, marcadas "1 de 5" a "5 de 5".</p>
+    </div>
     <button id="go" class="block">Imprimir</button>
     <p id="fb" class="operation-feedback" role="status" aria-live="polite" hidden></p>
   </section>
@@ -192,6 +194,10 @@ function selectTab(t){
 }
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tipo)));
 
+// A divisão do peso só existe com mais de uma etiqueta
+function ajustaDividir(){$('dividirBox').hidden=(parseInt($('copias').value,10)||1)<2}
+$('copias').addEventListener('input',ajustaDividir);
+
 // Validade não pode ser antes da manipulação: o calendário não deixa escolher data menor
 function ajustaValidade(){
   const m=$('fields').querySelector('[name=manipulacao]'),v=$('fields').querySelector('[name=validade]');
@@ -224,6 +230,7 @@ async function load(){
     }
     $('copias').value=guardado.copias||1;
     ajustaValidade();
+    ajustaDividir();
   }catch(e){box.innerHTML='<p class="hint">Não foi possível carregar os campos. Confira a conexão e recarregue a página.</p>'}
 }
 

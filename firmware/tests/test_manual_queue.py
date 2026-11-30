@@ -179,6 +179,13 @@ class LabelFormContract(unittest.TestCase):
         self.assertIn('n == "etiqueta_seq"', INO)
         self.assertEqual(TEMPLATES.count("%etiqueta_seq%"), 2)
 
+    # Com uma etiqueta só, a opção de dividir some e o peso sai inteiro, sem "1 de 1".
+    def test_split_option_only_offered_for_more_than_one_label(self):
+        self.assertIn('id="dividirBox" hidden', PAGES)
+        self.assertIn("(parseInt($('copias').value,10)||1)<2", PAGES)
+        handler = function_section(INO, "static void handlePrint() {", "// ZPL bruto via HTTP")
+        self.assertIn("server.arg(\"dividir\") == \"1\" && copies > 1", handler)
+
     def test_firmware_version_bumped_for_this_change(self):
         self.assertIn('#define FW_VERSION    "1.8.0"', INO)
 
