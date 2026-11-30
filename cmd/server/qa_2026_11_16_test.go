@@ -338,7 +338,7 @@ func TestQAScreenContracts(t *testing.T) {
 	}
 	appJS, appCSS := read("static", "app.js"), read("static", "app.css")
 	checks := []struct{ id, where, text, want string }{
-		{"EST-06", "app.js", appJS, `list.append(d)});applyStockFilters()}`},
+		{"EST-06", "app.js", appJS, `const resetStock=()=>{stockOffset=0;load()};`},
 		{"EST-07", "home.js", read("static", "home.js"), `f.textContent='Faltam '+displayDecimal(r.shortage)+' '+r.unit`},
 		{"EST-07", "home.js", read("static", "home.js"), `['Situação','num']`},
 		{"ADM-08", "app.js", appJS, `dispatch:'Expedição',delivery:'Minha rota',fiscal_import:'Nota fiscal'`},

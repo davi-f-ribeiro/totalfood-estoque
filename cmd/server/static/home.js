@@ -22,9 +22,22 @@ function render(rows){
     row.append(name,q,m,f,act);box.append(row);
   });
 }
+// Início mostra todos os itens abaixo do mínimo; /api/stock devolve uma página por vez.
+async function belowMinimumRows(){
+  const out=[];let offset=0;
+  for(let i=0;i<200;i++){
+    const q=new URLSearchParams({below_minimum:'1',offset:String(offset)});
+    if(sel.value)q.set('warehouse_id',sel.value);
+    const page=await api('/api/stock?'+q);
+    out.push(...(page.items||[]));
+    if(!page.more)break;
+    offset+=page.limit;
+  }
+  return out;
+}
 async function load(){
   setFeedback(status,'loading','Carregando…');box.textContent='';
-  try{const rows=await api('/api/stock'+(sel.value?'?warehouse_id='+encodeURIComponent(sel.value):''));setFeedback(status,'','');render(rows)}
+  try{const rows=await belowMinimumRows();setFeedback(status,'','');render(rows)}
   catch(err){setFeedback(status,'error',uiErrorMessage(err,'Não foi possível carregar o estoque.'))}
 }
 async function init(){

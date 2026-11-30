@@ -117,6 +117,7 @@ Origem: `docs/testes/2026-11-16-40cdd82/relatorio-teste-totalfood.md`, na branch
 | TRV-01 Encerramento repetido com outra observação respondia 200 | feito: 409 quando a observação enviada difere da gravada; repetição igual ou sem observação continua 200 | `material_receipts.go` |
 | ADM-08 `delivery`, `dispatch` e `fiscal_import` sem rótulo em português | feito: "Minha rota", "Expedição" e "Nota fiscal" | `app.js` (`resourceLabel`) |
 | EST-07 Início mostrava a falta só com o número | feito: coluna "Situação" com "Faltam X", igual ao Estoque | `home.js`, `home.css` |
+| Estoque sem paginação (pedido de 30/11/2026) | em andamento, no branch `feat/estoque-paginacao`: `/api/stock` devolve 30 itens por página (`items`, `limit`, `offset`, `more`); busca (sem acento) e "abaixo do mínimo" passam a ser feitos no servidor; Estoque ganhou Anterior/Próxima; Início carrega todas as páginas abaixo do mínimo. Pendente: `go test ./cmd/server/` e prova em `qa_2026_11_16_test.go` ainda não rodados | `stock_view.go`, `ui.go`, `app.js`, `home.js`, `stock.html` |
 | LAY-05 Barra inferior a 11 px e textos de apoio a 13,33 px | feito: barra em 12 px em qualquer largura; `small` em 14 px | `app.css` |
 | LAY-08 Página dentro de "Mais" sem marca de página atual no celular | feito: o botão "Mais" fica verde quando a página atual está dentro dele | `app.js`, `app.css` |
 | LAY-11 Link "Administração" em Caixas com 17 px de altura | feito: link dentro de texto de apoio com 44 px no celular | `app.css` |
