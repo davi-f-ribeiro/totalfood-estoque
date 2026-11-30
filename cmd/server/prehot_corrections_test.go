@@ -25,7 +25,7 @@ func TestPreHotStockGeneralAvailabilityAndPassword(t *testing.T) {
 	if _, err := a.db.ExecContext(ctx, `UPDATE inventory_items SET minimum_stock=50 WHERE name='Arroz'`); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := a.db.QueryContext(ctx, stockRowsSQL(true, false))
+	rows, err := a.db.QueryContext(ctx, stockRowsSQL(), 0, "", false, 1000, 0)
 	if err != nil {
 		t.Fatalf("general stock query: %v", err)
 	}

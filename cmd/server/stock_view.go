@@ -233,21 +233,42 @@ ORDER BY w.name,(l.expires_at IS NULL),l.expires_at,l.received_at,l.id`, itemID,
 	writeJSON(w, http.StatusOK, map[string]any{"id": head.ID, "brand_id": head.BrandID, "name": head.Name, "brand": head.Brand, "unit": head.Unit, "minimum": head.Minimum, "details": details, "presentations": presentations, "lots": lots})
 }
 
-func stockRowsSQL(general bool, showZero bool) string {
-	_ = showZero // zero balances are intentionally not part of the operational stock view
-	base := `SELECT i.id,i.name,i.unit_code,COALESCE(i.minimum_stock::text,''),
+// stockPageSize é o tamanho da página da tela Estoque. A tela pede uma página por vez.
+const stockPageSize = 30
+
+// stockAccentsFrom e stockAccentsTo fazem a busca ignorar acentos e caixa no banco,
+// como a busca antiga feita no navegador. Os dois textos têm o mesmo número de letras.
+const (
+	stockAccentsFrom = "áàâãäéèêëíìîïóòôõöúùûüç"
+	stockAccentsTo   = "aaaaaeeeeiiiiooooouuuuc"
+)
+
+// foldStockSearch prepara o texto digitado para casar com translate(lower(nome), ...) no banco:
+// minúsculas, sem acento e com os curingas do LIKE escapados.
+func foldStockSearch(v string) string {
+	from, to := []rune(stockAccentsFrom), []rune(stockAccentsTo)
+	pairs := []string{"\\", "\\\\", "%", "\\%", "_", "\\_"}
+	for i := range from {
+		pairs = append(pairs, string(from[i]), string(to[i]))
+	}
+	return strings.NewReplacer(pairs...).Replace(strings.ToLower(strings.TrimSpace(v)))
+}
+
+// stockRowsSQL monta a página da tela Estoque. Argumentos: $1 depósito (0 = todos),
+// $2 busca pelo nome já preparada com foldStockSearch ("" = sem busca), $3 só abaixo do mínimo,
+// $4 limite e $5 deslocamento. Saldo zero não entra na visão operacional.
+func stockRowsSQL() string {
+	return `SELECT i.id,i.name,i.unit_code,COALESCE(i.minimum_stock::text,''),
        sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END)::text AS qty,
        sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) < COALESCE(i.minimum_stock,0),
        GREATEST(COALESCE(i.minimum_stock,0) - sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END), 0)::text AS shortage
 FROM movement_lines ml
-JOIN inventory_items i ON i.id=ml.item_id`
-	if general {
-		return base + ` GROUP BY i.id,i.name,i.unit_code,i.minimum_stock
-HAVING sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) > 0
-ORDER BY i.name`
-	}
-	return base + ` WHERE ml.warehouse_id=$1
+JOIN inventory_items i ON i.id=ml.item_id
+WHERE ($1::bigint=0 OR ml.warehouse_id=$1)
+  AND ($2::text='' OR translate(lower(i.name),'` + stockAccentsFrom + `','` + stockAccentsTo + `') LIKE '%'||$2::text||'%')
 GROUP BY i.id,i.name,i.unit_code,i.minimum_stock
 HAVING sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) > 0
-ORDER BY i.name`
+   AND (NOT $3::boolean OR sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) < COALESCE(i.minimum_stock,0))
+ORDER BY i.name,i.id
+LIMIT $4 OFFSET $5`
 }

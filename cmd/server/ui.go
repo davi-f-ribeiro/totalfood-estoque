@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"html/template"
 	"io/fs"
@@ -362,21 +361,29 @@ LIMIT 10`, q, "%"+q+"%", unit)
 	writeJSON(w, 200, out)
 }
 func (a *app) handleStock(w http.ResponseWriter, r *http.Request) {
-	wh, _ := strconv.ParseInt(r.URL.Query().Get("warehouse_id"), 10, 64)
-	showZero := r.URL.Query().Get("show_zero") == "1"
-	var rows *sql.Rows
-	var err error
-	if wh <= 0 {
-		rows, err = a.db.QueryContext(r.Context(), stockRowsSQL(true, showZero))
-	} else {
-		rows, err = a.db.QueryContext(r.Context(), stockRowsSQL(false, showZero), wh)
+	q := r.URL.Query()
+	wh, _ := strconv.ParseInt(q.Get("warehouse_id"), 10, 64)
+	if wh < 0 {
+		wh = 0
 	}
+	offset := 0
+	if raw := strings.TrimSpace(q.Get("offset")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 10_000_000 {
+			writeJSONError(w, http.StatusBadRequest, "Página inválida.")
+			return
+		}
+		offset = n
+	}
+	search := foldStockSearch(q.Get("q"))
+	belowOnly := q.Get("below_minimum") == "1"
+	rows, err := a.db.QueryContext(r.Context(), stockRowsSQL(), wh, search, belowOnly, stockPageSize+1, offset)
 	if err != nil {
 		writeJSONError(w, 500, "internal error")
 		return
 	}
 	defer rows.Close()
-	out := []map[string]any{}
+	items := []map[string]any{}
 	for rows.Next() {
 		var id int64
 		var name, unit, min, qty, shortage string
@@ -386,9 +393,17 @@ func (a *app) handleStock(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// shortage: quanto falta para o mínimo. A tela mostra o valor; não calcula (guia de estilo, princípio 3).
-		out = append(out, map[string]any{"item_id": id, "name": name, "unit": unit, "minimum": min, "quantity": qty, "below_minimum": below, "shortage": shortage})
+		items = append(items, map[string]any{"item_id": id, "name": name, "unit": unit, "minimum": min, "quantity": qty, "below_minimum": below, "shortage": shortage})
 	}
-	writeJSON(w, 200, out)
+	if err := rows.Err(); err != nil {
+		writeJSONError(w, 500, "internal error")
+		return
+	}
+	more := len(items) > stockPageSize
+	if more {
+		items = items[:stockPageSize]
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "limit": stockPageSize, "offset": offset, "more": more})
 }
 
 func bcryptCompare(hash, pass string) bool {
