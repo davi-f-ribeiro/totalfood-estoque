@@ -36,6 +36,7 @@ static usb_host_client_handle_t client = nullptr;
 static usb_device_handle_t      dev    = nullptr;
 static volatile uint8_t newDevAddr = 0;
 static volatile bool    devGone    = false;
+static uint32_t         devGen     = 0;     // incrementa a cada conexão fechada (identifica callbacks antigos)
 static uint32_t         goneSince  = 0;     // quando o DEV_GONE foi tratado pela primeira vez (0 = não está esperando)
 
 static uint8_t itfNum = 0xFF, epOut = 0, epIn = 0;
@@ -94,13 +95,17 @@ static void clientEventCb(const usb_host_client_event_msg_t* msg, void*) {
 }
 
 // Os callbacks só registram o resultado; o tratamento é feito no laço da tarefa.
+// Transferências de uma conexão antiga (fechada à força) são ignoradas: senão um callback
+// atrasado marcaria como concluído o envio da conexão nova.
 static void outCb(usb_transfer_t* x) {
+  if ((uintptr_t)x->context != devGen) return;
   outStatus = x->status;
   outActual = x->actual_num_bytes;
   outDone   = true;
 }
 
 static void inCb(usb_transfer_t* x) {
+  if ((uintptr_t)x->context != devGen) return;
   inStatus = x->status;
   inActual = x->actual_num_bytes;
   inDone   = true;
@@ -125,6 +130,7 @@ static void closeDevice() {
   pid = 0;
   devGone = false;
   goneSince = 0;
+  devGen++;
   st = ST_IDLE;
 }
 
@@ -307,7 +313,7 @@ static bool submitOut(const Chunk& c) {
   outXfer->device_handle    = dev;
   outXfer->bEndpointAddress = epOut;
   outXfer->callback         = outCb;
-  outXfer->context          = nullptr;
+  outXfer->context          = (void*)(uintptr_t)devGen;
   outDone = false;
   esp_err_t e = usb_host_transfer_submit(outXfer);
   if (e != ESP_OK) Serial.printf("[usb] envio recusado pelo host (esp_err=%d)\n", e);
@@ -319,7 +325,7 @@ static bool submitIn() {
   inXfer->device_handle    = dev;
   inXfer->bEndpointAddress = epIn;
   inXfer->callback         = inCb;
-  inXfer->context          = nullptr;
+  inXfer->context          = (void*)(uintptr_t)devGen;
   inDone = false;
   return usb_host_transfer_submit(inXfer) == ESP_OK;
 }
