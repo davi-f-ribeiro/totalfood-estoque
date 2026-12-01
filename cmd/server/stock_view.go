@@ -256,17 +256,27 @@ func foldStockSearch(v string) string {
 
 // stockRowsSQL monta a página da tela Estoque. Argumentos: $1 depósito (0 = todos),
 // $2 busca pelo nome já preparada com foldStockSearch ("" = sem busca), $3 só abaixo do mínimo,
-// $4 limite e $5 deslocamento. Saldo zero não entra na visão operacional.
+// $4 limite e $5 deslocamento. Saldo zero não entra na visão operacional. Cada linha traz a última
+// movimentação do item no depósito escolhido (data, sentido e quantidade).
 func stockRowsSQL() string {
 	return `SELECT i.id,i.name,i.unit_code,COALESCE(i.minimum_stock::text,''),
        sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END)::text AS qty,
        sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) < COALESCE(i.minimum_stock,0),
-       GREATEST(COALESCE(i.minimum_stock,0) - sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END), 0)::text AS shortage
+       GREATEST(COALESCE(i.minimum_stock,0) - sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END), 0)::text AS shortage,
+       lm.occurred_at,lm.direction,lm.quantity::text
 FROM movement_lines ml
 JOIN inventory_items i ON i.id=ml.item_id
+LEFT JOIN LATERAL (
+  SELECT m.occurred_at,ml2.direction,ml2.quantity
+  FROM movement_lines ml2
+  JOIN movements m ON m.id=ml2.movement_id
+  WHERE ml2.item_id=i.id AND ($1::bigint=0 OR ml2.warehouse_id=$1)
+  ORDER BY m.occurred_at DESC, ml2.id DESC
+  LIMIT 1
+) lm ON true
 WHERE ($1::bigint=0 OR ml.warehouse_id=$1)
   AND ($2::text='' OR translate(lower(i.name),'` + stockAccentsFrom + `','` + stockAccentsTo + `') LIKE '%'||$2::text||'%')
-GROUP BY i.id,i.name,i.unit_code,i.minimum_stock
+GROUP BY i.id,i.name,i.unit_code,i.minimum_stock,lm.occurred_at,lm.direction,lm.quantity
 HAVING sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) > 0
    AND (NOT $3::boolean OR sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) < COALESCE(i.minimum_stock,0))
 ORDER BY i.name,i.id

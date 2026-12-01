@@ -388,12 +388,20 @@ func (a *app) handleStock(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		var name, unit, min, qty, shortage string
 		var below bool
-		if err := rows.Scan(&id, &name, &unit, &min, &qty, &below, &shortage); err != nil {
+		var lastAt *time.Time
+		var lastDir, lastQty *string
+		if err := rows.Scan(&id, &name, &unit, &min, &qty, &below, &shortage, &lastAt, &lastDir, &lastQty); err != nil {
 			writeJSONError(w, 500, "internal error")
 			return
 		}
 		// shortage: quanto falta para o mínimo. A tela mostra o valor; não calcula (guia de estilo, princípio 3).
-		items = append(items, map[string]any{"item_id": id, "name": name, "unit": unit, "minimum": min, "quantity": qty, "below_minimum": below, "shortage": shortage})
+		item := map[string]any{"item_id": id, "name": name, "unit": unit, "minimum": min, "quantity": qty, "below_minimum": below, "shortage": shortage, "last_moved_at": nil, "last_direction": nil, "last_quantity": nil}
+		if lastAt != nil {
+			item["last_moved_at"] = lastAt.Format(time.RFC3339)
+			item["last_direction"] = *lastDir
+			item["last_quantity"] = *lastQty
+		}
+		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
 		writeJSONError(w, 500, "internal error")

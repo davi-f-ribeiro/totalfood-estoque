@@ -429,10 +429,10 @@ button:disabled{background:var(--surface-secondary);color:var(--text-muted);bord
 
 /* Estoque no desktop: tabela de Item, Estoque, Mínimo e Situação (mockup). */
 .stock-head{display:none}
-.stock-card .stock-min,.stock-card .stock-state{display:none}
+.stock-card .stock-min,.stock-card .stock-state,.stock-card .stock-last{display:none}
 @media(min-width:900px){
   .stock-shell #stockList{display:block;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden}
-  .stock-shell .stock-head,.stock-shell .stock-card{display:grid;grid-template-columns:minmax(0,1fr) 120px 120px 150px 24px;gap:16px;align-items:center;padding:0 16px}
+  .stock-shell .stock-head,.stock-shell .stock-card{display:grid;grid-template-columns:minmax(0,1fr) 120px 170px 120px 150px 24px;gap:16px;align-items:center;padding:0 16px}
   .stock-shell .stock-head{display:grid;min-height:44px;border-bottom:1px solid var(--border);color:var(--text-muted);font-size:.875rem;font-weight:600}
   .stock-shell #stockList .stock-card{border:0;border-bottom:1px solid var(--border);border-radius:0;margin:0;min-height:60px;padding:0 16px}
   .stock-shell #stockList .stock-card:last-of-type{border-bottom:0}
@@ -440,6 +440,7 @@ button:disabled{background:var(--surface-secondary);color:var(--text-muted);bord
   .stock-shell .stock-card .stock-min,.stock-shell .stock-card .stock-state{display:block;font-weight:400;text-align:right;font-variant-numeric:tabular-nums}
   .stock-shell .stock-card>strong{text-align:right}
   .stock-shell .stock-card .stock-state{text-align:left;font-size:.875rem;font-weight:600;color:var(--text-muted)}
+  .stock-shell .stock-card .stock-last{display:block;font-size:.875rem;font-weight:400;color:var(--text-muted)}
   .stock-shell .stock-card.low .stock-state{color:var(--warning)}
   .stock-shell .stock-card.low .stock-state::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--warning)}
   .stock-shell #stockDetail{margin:0;padding:16px;border:0;border-bottom:1px solid var(--border);background:var(--surface-secondary)}
