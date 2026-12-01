@@ -141,5 +141,54 @@ class ManualQueueSafetyContract(unittest.TestCase):
         self.assertIn("HTTPClient::errorToString(", failure)
 
 
+TEMPLATES = (ROOT / "etiqueta_zd220" / "default_template.h").read_text(encoding="utf-8")
+PAGES = (ROOT / "etiqueta_zd220" / "web_pages.h").read_text(encoding="utf-8")
+
+
+class LabelFormContract(unittest.TestCase):
+    # Últimos valores do formulário ficam no navegador, não na flash do ESP.
+    def test_last_values_are_not_persisted_on_the_esp(self):
+        self.assertNotIn("saveLast(", INO)
+        self.assertNotIn("loadLast(", INO)
+        self.assertNotIn("__copias", INO)
+        handler = function_section(INO, "static void handleFields() {", "static void handlePrint() {")
+        self.assertNotIn('"v"', handler)
+        self.assertIn("localStorage.setItem(campoKey(t)", PAGES)
+        self.assertIn("lerCampos(tipo)", PAGES)
+
+    # Validade anterior à manipulação: a tela impede e o firmware recusa de novo.
+    def test_validade_before_manipulacao_is_blocked_in_form_and_firmware(self):
+        handler = function_section(INO, "static void handlePrint() {", "// ZPL bruto via HTTP")
+        self.assertIn("if (dm && dv && dv < dm)", handler)
+        self.assertLess(handler.index("dv < dm"), handler.index("wmsQueueBusy()"))
+        self.assertIn("A validade não pode ser anterior à data de manipulação.", handler)
+        self.assertIn("m.value&&v.value&&v.value<m.value", PAGES)
+        self.assertIn("v.min=m.value", PAGES)
+
+    # Peso dividido: uma etiqueta por unidade, numeradas "1 de N", resto na última.
+    def test_weight_split_numbers_each_label_and_keeps_the_remainder_on_the_last(self):
+        split = function_section(INO, "static bool splitWeight(", "// --- API de impressão ---")
+        self.assertIn("long long base = total / n;", split)
+        self.assertIn("(k < n) ? base : total - base * (n - 1)", split)
+        handler = function_section(INO, "static void handlePrint() {", "// ZPL bruto via HTTP")
+        self.assertIn('v["etiqueta_seq"] = String(k + 1) + " de " + String(copies);', handler)
+        self.assertIn("renderLabel(lt.tpl, v, 1)", handler)
+        self.assertIn("sendMsg(400, false, \"Não consegui dividir o peso", handler)
+
+    def test_sequence_field_is_computed_and_present_in_both_templates(self):
+        self.assertIn('n == "etiqueta_seq"', INO)
+        self.assertEqual(TEMPLATES.count("%etiqueta_seq%"), 2)
+
+    # Com uma etiqueta só, a opção de dividir some e o peso sai inteiro, sem "1 de 1".
+    def test_split_option_only_offered_for_more_than_one_label(self):
+        self.assertIn('id="dividirBox" hidden', PAGES)
+        self.assertIn("(parseInt($('copias').value,10)||1)<2", PAGES)
+        handler = function_section(INO, "static void handlePrint() {", "// ZPL bruto via HTTP")
+        self.assertIn("server.arg(\"dividir\") == \"1\" && copies > 1", handler)
+
+    def test_firmware_version_bumped_for_this_change(self):
+        self.assertIn('#define FW_VERSION    "1.8.0"', INO)
+
+
 if __name__ == "__main__":
     unittest.main()

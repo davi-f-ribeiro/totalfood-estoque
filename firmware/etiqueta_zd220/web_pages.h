@@ -138,6 +138,10 @@ static const char PAGE_INDEX_A[] = R"HTML(
   </section>
   <section class="panel">
     <label>Quantidade<input id="copias" name="copias" class="qty" type="number" min="1" max="999" value="1" inputmode="numeric" required></label>
+    <div id="dividirBox" hidden>
+      <label class="check"><input type="checkbox" id="dividir" name="dividir" value="1" checked>Dividir o peso entre as etiquetas</label>
+      <p class="hint">Ex.: 100 KG em 5 etiquetas sai 20 KG em cada uma, marcadas "1 de 5" a "5 de 5".</p>
+    </div>
     <button id="go" class="block">Imprimir</button>
     <p id="fb" class="operation-feedback" role="status" aria-live="polite" hidden></p>
   </section>
@@ -154,7 +158,7 @@ static const char PAGE_INDEX_B[] = R"HTML(
 const LABELS={produto:'Produto',val_original:'Validade original',manipulacao:'Manipulação',validade:'Validade',
 peso_liq:'Peso líquido',lote:'Lote',sif:'SIF',responsavel:'Responsável',
 hora_manipulacao:'Hora da manipulação',hora_validade:'Hora da validade',destino:'Destino'};
-const HINTS={peso_liq:'Exemplo: 1,000 KG',manipulacao:'Preenchida com a data de hoje.',
+const HINTS={peso_liq:'Exemplo: 100 KG ou 100,5 KG',manipulacao:'Preenchida com a data de hoje.',
 hora_manipulacao:'Preenchida com a hora atual.',destino:'Escolha da lista ou digite um destino novo.'};
 const SUBS={camara:'Preencha os dados do produto e escolha a quantidade.',
 despacho:'Etiqueta de despacho: destino, produto em destaque, manipulação, validade e peso.'};
@@ -162,6 +166,7 @@ const WIDE=['produto','responsavel','destino'];
 const DATES=['val_original','manipulacao','validade'];
 const TODAY=['manipulacao'];
 const NOW=['hora_manipulacao'];
+const NAO_GUARDA=['manipulacao','hora_manipulacao'];   // data e hora são sempre as do momento
 const isDate=n=>DATES.includes(n)||n.startsWith('data');
 const isTime=n=>n.startsWith('hora');
 const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
@@ -172,6 +177,12 @@ const pad=n=>String(n).padStart(2,'0');
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const toISO=b=>{const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(b||'');return m?m[3]+'-'+m[2]+'-'+m[1]:''};
 const toBR=i=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(i||'');return m?m[3]+'/'+m[2]+'/'+m[1]:i};
+// Últimos valores digitados ficam neste navegador, separados por tipo de etiqueta
+const campoKey=t=>'etq.campos.'+t;
+function lerCampos(t){try{return JSON.parse(localStorage.getItem(campoKey(t))||'{}')||{}}catch(e){return{}}}
+function guardarCampos(t,d){try{localStorage.setItem(campoKey(t),JSON.stringify(d))}catch(e){}}
+function dividirPadrao(){try{return localStorage.getItem('etq.dividir')!=='0'}catch(e){return true}}
+function guardarDividir(v){try{localStorage.setItem('etq.dividir',v?'1':'0')}catch(e){}}
 
 function selectTab(t){
   tipo=t;
@@ -183,8 +194,19 @@ function selectTab(t){
 }
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tipo)));
 
+// A divisão do peso só existe com mais de uma etiqueta
+function ajustaDividir(){$('dividirBox').hidden=(parseInt($('copias').value,10)||1)<2}
+$('copias').addEventListener('input',ajustaDividir);
+
+// Validade não pode ser antes da manipulação: o calendário não deixa escolher data menor
+function ajustaValidade(){
+  const m=$('fields').querySelector('[name=manipulacao]'),v=$('fields').querySelector('[name=validade]');
+  if(m&&v)v.min=m.value||'';
+}
+['input','change'].forEach(ev=>$('fields').addEventListener(ev,e=>{if(e.target.name==='manipulacao')ajustaValidade()}));
+
 async function load(){
-  const box=$('fields');
+  const box=$('fields'),guardado=lerCampos(tipo);
   box.innerHTML='<p class="hint">Carregando campos…</p>';
   try{
     const j=await (await fetch('/api/fields?tipo='+tipo)).json();
@@ -194,9 +216,10 @@ async function load(){
       const l=document.createElement('label');if(WIDE.includes(f.n))l.className='wide';
       l.append(label(f.n));
       const i=document.createElement('input');i.name=f.n;
-      if(isDate(f.n)){i.type='date';i.value=TODAY.includes(f.n)?todayISO():toISO(f.v)}
-      else if(isTime(f.n)){i.type='time';i.value=NOW.includes(f.n)?nowHM():(f.v||nowHM())}
-      else{i.type='text';i.value=f.v||''}
+      const g=guardado[f.n]||'';
+      if(isDate(f.n)){i.type='date';i.value=TODAY.includes(f.n)?todayISO():g}
+      else if(isTime(f.n)){i.type='time';i.value=NOW.includes(f.n)?nowHM():(g||nowHM())}
+      else{i.type='text';i.value=g}
       l.append(i);
       if(f.n==='destino'){                       // sugestões da lista de destinos
         const dl=document.createElement('datalist');dl.id='dl-destinos';i.setAttribute('list',dl.id);l.append(dl);
@@ -205,20 +228,33 @@ async function load(){
       if(HINTS[f.n]){const h=document.createElement('span');h.className='hint';h.textContent=HINTS[f.n];l.append(h)}
       box.append(l);
     }
-    $('copias').value=j.copias||1;
+    $('copias').value=guardado.copias||1;
+    ajustaValidade();
+    ajustaDividir();
   }catch(e){box.innerHTML='<p class="hint">Não foi possível carregar os campos. Confira a conexão e recarregue a página.</p>'}
 }
 
 $('f').addEventListener('submit',async ev=>{
   ev.preventDefault();
-  const b=$('go'),fb=$('fb');b.disabled=true;b.textContent='Enviando…';feedback(fb,'loading','Enviando para a impressora…');
-  const d={tipo};
-  for(const i of ev.target.querySelectorAll('input'))d[i.name]=i.type==='date'?toBR(i.value):i.value;
+  const b=$('go'),fb=$('fb');
+  const m=$('fields').querySelector('[name=manipulacao]'),v=$('fields').querySelector('[name=validade]');
+  if(m&&v&&m.value&&v.value&&v.value<m.value){
+    feedback(fb,'error','A validade não pode ser anterior à data de manipulação.');v.focus();return}
+  b.disabled=true;b.textContent='Enviando…';feedback(fb,'loading','Enviando para a impressora…');
+  const d={tipo},guardar={};
+  for(const i of ev.target.querySelectorAll('input')){
+    if(i.type==='checkbox'){if(i.checked)d[i.name]='1';continue}
+    d[i.name]=i.type==='date'?toBR(i.value):i.value;
+    if(!NAO_GUARDA.includes(i.name))guardar[i.name]=i.value;
+  }
+  guardarDividir($('dividir').checked);
   const j=await post('/api/print',d);
+  if(j.ok)guardarCampos(tipo,guardar);
   feedback(fb,j.ok?(j.msg.includes('Atenção')?'warning':'success'):'error',j.msg||'Não foi possível imprimir. Tente de novo.');
   b.disabled=false;b.textContent='Imprimir';status();
 });
 
+$('dividir').checked=dividirPadrao();
 selectTab(tipo);
 </script></body></html>)HTML";
 
