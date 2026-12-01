@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -35,7 +36,9 @@ func TestPreHotStockGeneralAvailabilityAndPassword(t *testing.T) {
 		var id int64
 		var name, unit, min, qty, shortage string
 		var below bool
-		if err := rows.Scan(&id, &name, &unit, &min, &qty, &below, &shortage); err != nil {
+		var lastAt *time.Time
+		var lastDir, lastQty *string
+		if err := rows.Scan(&id, &name, &unit, &min, &qty, &below, &shortage, &lastAt, &lastDir, &lastQty); err != nil {
 			t.Fatal(err)
 		}
 		if name == "Arroz" {
