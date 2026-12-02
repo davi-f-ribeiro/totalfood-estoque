@@ -10,6 +10,8 @@
 #define MAX_RETRIES  3                 // tentativas por pedaço antes de descartar
 #define IN_WINDOW_MS 1500              // tempo máximo esperando resposta da impressora
 #define IN_IDLE_MS   300               // fim da resposta: sem dados novos por este tempo
+#define GONE_WAIT_MS 500               // após DEV_GONE, espera no máximo este tempo pelas transferências pendentes
+#define NOT_READY_MAX_MS 30000         // dispositivo aberto mas impressora não pronta por este tempo: fecha e reabre
 
 struct Chunk {
   uint16_t len;
@@ -34,6 +36,8 @@ static usb_host_client_handle_t client = nullptr;
 static usb_device_handle_t      dev    = nullptr;
 static volatile uint8_t newDevAddr = 0;
 static volatile bool    devGone    = false;
+static uint32_t         devGen     = 0;     // incrementa a cada conexão fechada (identifica callbacks antigos)
+static uint32_t         goneSince  = 0;     // quando o DEV_GONE foi tratado pela primeira vez (0 = não está esperando)
 
 static uint8_t itfNum = 0xFF, epOut = 0, epIn = 0;
 static usb_transfer_t *outXfer = nullptr, *inXfer = nullptr;
@@ -91,13 +95,17 @@ static void clientEventCb(const usb_host_client_event_msg_t* msg, void*) {
 }
 
 // Os callbacks só registram o resultado; o tratamento é feito no laço da tarefa.
+// Transferências de uma conexão antiga (fechada à força) são ignoradas: senão um callback
+// atrasado marcaria como concluído o envio da conexão nova.
 static void outCb(usb_transfer_t* x) {
+  if ((uintptr_t)x->context != devGen) return;
   outStatus = x->status;
   outActual = x->actual_num_bytes;
   outDone   = true;
 }
 
 static void inCb(usb_transfer_t* x) {
+  if ((uintptr_t)x->context != devGen) return;
   inStatus = x->status;
   inActual = x->actual_num_bytes;
   inDone   = true;
@@ -121,6 +129,8 @@ static void closeDevice() {
   vid = 0;
   pid = 0;
   devGone = false;
+  goneSince = 0;
+  devGen++;
   st = ST_IDLE;
 }
 
@@ -303,7 +313,7 @@ static bool submitOut(const Chunk& c) {
   outXfer->device_handle    = dev;
   outXfer->bEndpointAddress = epOut;
   outXfer->callback         = outCb;
-  outXfer->context          = nullptr;
+  outXfer->context          = (void*)(uintptr_t)devGen;
   outDone = false;
   esp_err_t e = usb_host_transfer_submit(outXfer);
   if (e != ESP_OK) Serial.printf("[usb] envio recusado pelo host (esp_err=%d)\n", e);
@@ -315,7 +325,7 @@ static bool submitIn() {
   inXfer->device_handle    = dev;
   inXfer->bEndpointAddress = epIn;
   inXfer->callback         = inCb;
-  inXfer->context          = nullptr;
+  inXfer->context          = (void*)(uintptr_t)devGen;
   inDone = false;
   return usb_host_transfer_submit(inXfer) == ESP_OK;
 }
@@ -392,13 +402,32 @@ static void usbClientTask(void*) {
       openDevice(a);
     }
 
+    // Vigia: dispositivo aberto mas impressora sem ficar pronta por muito tempo (ex.: a
+    // transferência pendente da desconexão nunca voltou). Fecha para reabrir pelo endereço.
+    // Antes, só o bloco de enumeração travada agia, e ele só roda com dev == nullptr.
+    static uint32_t notReadySince = 0;
+    if (dev && !printerReady && !devGone) {
+      if (!notReadySince) notReadySince = millis();
+      else if (millis() - notReadySince > NOT_READY_MAX_MS) {
+        Serial.println("[usb] impressora aberta mas não pronta há 30 s; fechando para reabrir");
+        notReadySince = 0;
+        closeDevice();
+      }
+    } else {
+      notReadySince = 0;
+    }
+
     if (devGone) {
       if (printerReady) Serial.println("[usb] impressora desconectada");
       printerReady = false;
       curPending = false;
-      // Espera as transferências pendentes voltarem (com NO_DEVICE) antes de fechar
+      if (!goneSince) goneSince = millis();
+      // Espera as transferências pendentes voltarem (com NO_DEVICE) antes de fechar,
+      // mas só por GONE_WAIT_MS: se algum callback nunca chegar, o laço não fica preso.
       bool busy = (st == ST_OUT && !outDone) || ((st == ST_IN || st == ST_IN_CANCEL) && !inDone);
-      if (!busy) closeDevice();
+      if (busy && millis() - goneSince < GONE_WAIT_MS) continue;
+      if (busy) Serial.println("[usb] transferências pendentes não voltaram; fechando mesmo assim");
+      closeDevice();
       continue;
     }
 
