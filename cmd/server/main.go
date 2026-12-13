@@ -164,6 +164,7 @@ func newHTTPServer(addr string, a *app) *http.Server {
 	a.registerMovementHandlers(mux)
 	a.registerMaterialHandlers(mux)
 	a.registerCrateHandlers(mux)
+	a.registerEventosHandlers(mux)
 	a.registerPrintHandlers(mux)
 	a.registerInventoryHandlers(mux)
 

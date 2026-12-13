@@ -22,7 +22,6 @@ CREATE TABLE event_products (
  shelf_life_thawed_days integer CONSTRAINT event_products_thawed_check CHECK (shelf_life_thawed_days > 0),
  regeneration text,
  allergens text,
- recipe_id bigint CONSTRAINT event_products_recipe_fkey REFERENCES recipes(id),
  version bigint NOT NULL DEFAULT 1 CONSTRAINT event_products_version_check CHECK (version > 0),
  CONSTRAINT event_products_shelf_life_check CHECK (shelf_life_chilled_days IS NOT NULL OR shelf_life_frozen_days IS NOT NULL)
 );
