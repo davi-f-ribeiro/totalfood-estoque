@@ -811,6 +811,9 @@ func (a *app) handleMaterialDeliver(w http.ResponseWriter, r *http.Request) {
 		result.MovementID, usedCrates, err = matDeliverFromCrates(ctx, tx, req.CrateIDs, skuID, whID, mv)
 	} else {
 		result, err = createExitTx(ctx, tx, mv, matHash(mv))
+		if errors.Is(err, errPortionTrackedStock) {
+			err = matConflict("Este item é controlado por porções embaladas. Use a tela Eventos.")
+		}
 		if errors.Is(err, errCrateTrackedStock) {
 			err = matConflict("Este item é controlado por caixa. Escolha a caixa de onde o material vai sair.")
 		}
