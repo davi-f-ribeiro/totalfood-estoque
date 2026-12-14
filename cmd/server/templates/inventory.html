@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="{{.CSRF}}"><meta name="current-user-id" content="{{.User.ID}}"><title>Contagem de estoque · Gestão de Estoque</title><link rel="stylesheet" href="/static/app.css"></head><body>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="{{.CSRF}}"><meta name="current-user-id" content="{{.User.ID}}"><title>Contagem de estoque · Gestão de Estoque</title><link rel="manifest" href="/static/manifest.json"><link rel="icon" href="/static/icons/app-192.png"><link rel="stylesheet" href="/static/app.css"></head><body>
 {{template "header" .}}
 {{template "nav" .}}
 <main class="main inventory-shell" data-can-write="{{.CanInventoryWrite}}" data-can-adjust="{{.CanStockAdjustment}}">
