@@ -79,7 +79,8 @@ func TestCoreSchemaSupportsOperationalModel(t *testing.T) {
 
 	assertCount(t, db, "SELECT count(*) FROM warehouses", 4)
 	assertCount(t, db, "SELECT count(*) FROM units", 8)
-	assertCount(t, db, "SELECT count(*) FROM categories", 5)
+	assertCount(t, db, "SELECT count(*) FROM categories WHERE parent_id IS NULL", 5)
+	assertCount(t, db, "SELECT count(*) FROM categories WHERE parent_id IS NOT NULL", 22)
 
 	var categoryID, itemID, skuAID, skuBID, warehouseID, assetTypeID int64
 	if err := db.QueryRowContext(ctx, "SELECT id FROM categories WHERE name = $1", "Alimentos").Scan(&categoryID); err != nil {
