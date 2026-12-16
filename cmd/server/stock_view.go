@@ -256,7 +256,7 @@ func foldStockSearch(v string) string {
 
 // stockRowsSQL monta a página da tela Estoque. Argumentos: $1 depósito (0 = todos),
 // $2 busca pelo nome já preparada com foldStockSearch ("" = sem busca), $3 só abaixo do mínimo,
-// $4 limite e $5 deslocamento. Saldo zero não entra na visão operacional. Cada linha traz a última
+// $4 limite, $5 deslocamento, $6 grupo e $7 subgrupo. Saldo zero não entra na visão operacional. Cada linha traz a última
 // movimentação do item no depósito escolhido (data, sentido e quantidade).
 func stockRowsSQL() string {
 	return `SELECT i.id,i.name,i.unit_code,COALESCE(i.minimum_stock::text,''),
@@ -275,6 +275,8 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) lm ON true
 WHERE ($1::bigint=0 OR ml.warehouse_id=$1)
+  AND ($6::bigint=0 OR EXISTS (SELECT 1 FROM categories g WHERE g.id=i.category_id AND COALESCE(g.parent_id,g.id)=$6))
+  AND ($7::bigint=0 OR EXISTS (SELECT 1 FROM categories sg WHERE sg.id=i.category_id AND sg.parent_id IS NOT NULL AND sg.id=$7))
   AND ($2::text='' OR translate(lower(i.name),'` + stockAccentsFrom + `','` + stockAccentsTo + `') LIKE '%'||$2::text||'%')
 GROUP BY i.id,i.name,i.unit_code,i.minimum_stock,lm.occurred_at,lm.direction,lm.quantity
 HAVING sum(CASE WHEN ml.direction='IN' THEN ml.quantity ELSE -ml.quantity END) > 0
