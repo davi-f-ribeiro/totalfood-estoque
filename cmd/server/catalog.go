@@ -34,6 +34,9 @@ type catalogSKURequest struct {
 }
 
 func (a *app) registerCatalogHandlers(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/stock/groups", a.requireAuth("stock", "read", a.categoryGroups))
+	mux.HandleFunc("GET /api/admin/groups", a.requireAuth("catalog", "write", a.categoryGroups))
+	mux.HandleFunc("POST /api/admin/groups", a.requireAuth("catalog", "write", a.createCategoryGroup))
 	mux.HandleFunc("GET /catalog", a.uiPage("catalog", "Catálogo", "catalog", "read"))
 	mux.HandleFunc("GET /products", a.uiPage("products", "Produtos", "catalog", "read"))
 	mux.HandleFunc("GET /api/catalog/options", a.requireAuth("catalog", "read", a.handleCatalogOptions))
@@ -62,7 +65,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 }
 
 func (a *app) handleCatalogOptions(w http.ResponseWriter, r *http.Request) {
-	cats, err := simpleRows(r, a.db, `SELECT id,name FROM categories WHERE active=true ORDER BY name`)
+	cats, err := simpleRows(r, a.db, `SELECT c.id,concat_ws(' › ',p.name,c.name) AS label FROM categories c LEFT JOIN categories p ON p.id=c.parent_id WHERE c.active ORDER BY label`)
 	if err != nil {
 		writeJSONError(w, 500, "Erro interno.")
 		return
