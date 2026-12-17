@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"estoque/internal/eventos"
 	"estoque/internal/eventos/dados"
 	"estoque/internal/eventos/dominio"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,6 +65,17 @@ func TestEventosProducaoAtomic(t *testing.T) {
 	var n int
 	if e = db.QueryRow("SELECT count(*) FROM print_jobs WHERE packed_portion_id IS NOT NULL").Scan(&n); e != nil || n != 2 {
 		t.Fatal(n, e)
+	}
+	var zpl string
+	if err := db.QueryRow("SELECT zpl FROM print_jobs WHERE packed_portion_id=$1", first.PortionIDs[0]).Scan(&zpl); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(zpl, "^GFA,") != 1 || !strings.Contains(zpl, eventosVRLogo) || !strings.Contains(zpl, "^FDLA,"+portionCode(first.PortionIDs[0])+"^FS") || strings.Contains(zpl, "^FDVR^FS") {
+		t.Fatal("logo VR ou QR incorreto")
+	}
+	bitmap, err := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(eventosVRLogo, "^GFA,1358,1358,14,"), "^FS"))
+	if err != nil || len(bitmap) != 14*97 {
+		t.Fatal("bitmap VR inválido", err)
 	}
 	req.OperationID = "rollback-teste"
 	_, e = run(req, func(context.Context, *sql.Tx, int64, int64) error { return errors.New("impressao indisponivel") })
