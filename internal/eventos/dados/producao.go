@@ -48,6 +48,13 @@ func LockReplay(ctx context.Context, tx *sql.Tx, op, hash string, actor int64) (
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "eventos:"+op); err != nil {
 		return r, false, err
 	}
+	var batchUsed bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM event_operation_replays WHERE operation_id=$1)", op).Scan(&batchUsed); err != nil {
+		return r, false, err
+	}
+	if batchUsed {
+		return r, false, ErrConflict
+	}
 	var oldHash string
 	var oldActor sql.NullInt64
 	err := tx.QueryRowContext(ctx, `SELECT id,request_hash,user_id FROM movements WHERE operation_id=$1`, op).Scan(&r.MovementID, &oldHash, &oldActor)

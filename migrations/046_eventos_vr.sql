@@ -91,3 +91,10 @@ INSERT INTO profile_permissions(profile_id,permission_id)
 SELECT p.id,perm.id FROM profiles p CROSS JOIN permissions perm
 WHERE p.name IN ('Diretor','Gerente') AND perm.resource='events'
 ON CONFLICT DO NOTHING;
+
+CREATE TABLE event_operation_replays (
+ operation_id text CONSTRAINT event_operation_replays_pkey PRIMARY KEY,
+ request_hash text NOT NULL,
+ actor_id bigint NOT NULL CONSTRAINT event_operation_replays_actor_fkey REFERENCES users(id),
+ result jsonb NOT NULL
+);
