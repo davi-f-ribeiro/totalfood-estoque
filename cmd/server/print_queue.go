@@ -375,7 +375,7 @@ func (a *app) handlePrintRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := a.db.ExecContext(r.Context(), `UPDATE print_jobs SET status='PENDING',claim_token_hash=NULL,claimed_at=NULL,claim_expires_at=NULL,last_error=NULL
-  WHERE id=$1 AND status IN ('UNCERTAIN','FAILED') AND revision=COALESCE((SELECT revision FROM stock_crates WHERE id=crate_id),(SELECT revision FROM packed_portions WHERE id=packed_portion_id))`, id)
+  WHERE id=$1 AND status IN ('UNCERTAIN','FAILED') AND revision=COALESCE((SELECT revision FROM stock_crates WHERE id=crate_id),(SELECT revision FROM packed_portions WHERE id=packed_portion_id AND status IN ('NA_CAMARA','EM_EVENTO')))`, id)
 	if err != nil {
 		writeJSONError(w, 500, "Falha ao reenfileirar.")
 		return

@@ -71,6 +71,7 @@ func Operar(ctx context.Context, tx *sql.Tx, stock Estoque, label LabelFunc, r O
 			result = append(result, x)
 			continue
 		}
+		x.Code = fmt.Sprintf("PE-%06d", id)
 		err = operarUma(ctx, tx, stock, label, id, r, action, fmt.Sprintf("%s:%d", op, i+1), hash, actor, now)
 		if err != nil {
 			var refusal recusa
@@ -149,6 +150,11 @@ func operarUma(ctx context.Context, tx *sql.Tx, stock Estoque, label LabelFunc, 
 	}
 	if _, e = tx.ExecContext(ctx, `INSERT INTO packed_portion_events(packed_portion_id,operation_id,event_type,movement_id,previous_warehouse_id,next_warehouse_id,previous_expires_on,next_expires_on,reason,actor_id) VALUES($1,$2,$3,$4,$5,$6,$7::date,$8::date,NULLIF($9,''),$10)`, id, op, action, movement, wh, dest, expiry, next.ExpiresOn.Format("2006-01-02"), r.Reason, actor); e != nil {
 		return e
+	}
+	if action == dominio.Servir || action == dominio.Descartar {
+		if _, e = tx.ExecContext(ctx, "UPDATE print_jobs SET status='CANCELLED',last_error='Porção servida ou descartada' WHERE packed_portion_id=$1 AND status='PENDING'", id); e != nil {
+			return e
+		}
 	}
 	if revise {
 		if e = label(ctx, tx, id, actor); e != nil {
