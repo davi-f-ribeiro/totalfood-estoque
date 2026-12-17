@@ -629,3 +629,9 @@ small{font-size:.875rem}
 @media(max-width:899px){
   .hint a{display:inline-flex;align-items:center;min-height:44px}
 }
+
+.stock-shell .stock-filters{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.stock-filters label,.stock-filters select{min-width:0;max-width:100%}
+#groupTree summary{cursor:pointer;padding:12px 0;font-weight:600}
+#groupTree p{margin:4px 0 8px 16px}
+#groupTree,#groupCreate{overflow-wrap:anywhere}

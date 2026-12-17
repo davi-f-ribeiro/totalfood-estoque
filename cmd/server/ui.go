@@ -55,6 +55,7 @@ type uiData struct {
 	CanUserAdmin       bool
 	CanProfileAdmin    bool
 	CanWarehouseAdmin  bool
+	CanGroupAdmin      bool
 }
 
 func (a *app) registerUIHandlers(mux *http.ServeMux) {
@@ -219,6 +220,7 @@ WHERE pp.profile_id=$1`, u.ProfileID)
 		CanUserAdmin:       canUserAdmin,
 		CanProfileAdmin:    canProfileAdmin,
 		CanWarehouseAdmin:  canWarehouseAdmin,
+		CanGroupAdmin:      has("catalog", "write"),
 	}, nil
 }
 
@@ -383,7 +385,18 @@ func (a *app) handleStock(w http.ResponseWriter, r *http.Request) {
 	}
 	search := foldStockSearch(q.Get("q"))
 	belowOnly := q.Get("below_minimum") == "1"
-	rows, err := a.db.QueryContext(r.Context(), stockRowsSQL(), wh, search, belowOnly, stockPageSize+1, offset)
+	var filters [2]int64
+	for i, k := range []string{"group_id", "subgroup_id"} {
+		if raw := q.Get(k); raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || n <= 0 {
+				writeJSONError(w, 400, "Filtro de grupo inválido.")
+				return
+			}
+			filters[i] = n
+		}
+	}
+	rows, err := a.db.QueryContext(r.Context(), stockRowsSQL(), wh, search, belowOnly, stockPageSize+1, offset, filters[0], filters[1])
 	if err != nil {
 		writeJSONError(w, 500, "internal error")
 		return
