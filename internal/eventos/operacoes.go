@@ -15,6 +15,7 @@ import (
 )
 
 type OperacaoReq struct {
+	EventID         int64    `json:"event_id,omitempty"`
 	OperationID     string   `json:"operation_id"`
 	Codes           []string `json:"codes"`
 	SealedNotHeated bool     `json:"sealed_not_heated"`
@@ -94,16 +95,19 @@ func Operar(ctx context.Context, tx *sql.Tx, stock Estoque, label LabelFunc, r O
 func operarUma(ctx context.Context, tx *sql.Tx, stock Estoque, label LabelFunc, id int64, r OperacaoReq, action dominio.Operacao, op, hash string, actor int64, now time.Time) error {
 	var p dominio.Porcao
 	var prazos dominio.Prazos
-	var lot, sku, wh int64
+	var lot, sku, wh, eventID int64
 	var units, expiry string
 	var service time.Time
-	e := tx.QueryRowContext(ctx, `SELECT p.status,p.storage,p.produced_at,p.thawed_at,p.expires_on::text,p.shelf_life_days_used,p.stock_lot_id,p.sku_id,p.warehouse_id,p.units::text,e.service_starts_at,COALESCE(ep.shelf_life_thawed_days,0)
- FROM packed_portions p JOIN events e ON e.id=p.event_id JOIN product_skus s ON s.id=p.sku_id JOIN event_products ep ON ep.item_id=s.item_id WHERE p.id=$1 FOR UPDATE OF p`, id).Scan(&p.Status, &p.Storage, &p.ProducedAt, &p.ThawedAt, &expiry, &p.ShelfLifeDaysUsed, &lot, &sku, &wh, &units, &service, &prazos.Descongelado)
+	e := tx.QueryRowContext(ctx, `SELECT p.event_id,p.status,p.storage,p.produced_at,p.thawed_at,p.expires_on::text,p.shelf_life_days_used,p.stock_lot_id,p.sku_id,p.warehouse_id,p.units::text,e.service_starts_at,COALESCE(ep.shelf_life_thawed_days,0)
+ FROM packed_portions p JOIN events e ON e.id=p.event_id JOIN product_skus s ON s.id=p.sku_id JOIN event_products ep ON ep.item_id=s.item_id WHERE p.id=$1 FOR UPDATE OF p`, id).Scan(&eventID, &p.Status, &p.Storage, &p.ProducedAt, &p.ThawedAt, &expiry, &p.ShelfLifeDaysUsed, &lot, &sku, &wh, &units, &service, &prazos.Descongelado)
 	if errors.Is(e, sql.ErrNoRows) {
 		return recusa("Porção não encontrada.")
 	}
 	if e != nil {
 		return e
+	}
+	if r.EventID != 0 && eventID != r.EventID {
+		return recusa("Porção de outro evento.")
 	}
 	loc, e := time.LoadLocation("America/Fortaleza")
 	if e != nil {

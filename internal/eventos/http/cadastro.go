@@ -157,6 +157,12 @@ func registrarCadastro(mux *http.ServeMux, db *sql.DB, auth Auth) {
 	mux.HandleFunc("GET /api/packed-portions/options", auth("stock", "read", func(w http.ResponseWriter, r *http.Request) {
 		jsonRows(w, r, db, `SELECT jsonb_build_object('events',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,'name',name)),'[]'::jsonb) FROM events WHERE status='PLANEJADO'),'products',(SELECT COALESCE(jsonb_agg(jsonb_build_object('sku_id',s.id,'name',i.name,'units',p.units_per_package::text)),'[]'::jsonb) FROM event_products p JOIN inventory_items i ON i.id=p.item_id JOIN product_skus s ON s.item_id=i.id WHERE s.active AND i.active))`)
 	}))
+	mux.HandleFunc("GET /api/packed-portions/situation", auth("stock", "read", situacao(db)))
+	mux.HandleFunc("GET /api/event-products/available", auth("events", "write", func(w http.ResponseWriter, r *http.Request) {
+		jsonRows(w, r, db, `SELECT coalesce(jsonb_agg(jsonb_build_object('id',i.id,'name',i.name) ORDER BY i.name),'[]'::jsonb)
+ FROM inventory_items i JOIN categories c ON c.id=i.category_id
+ WHERE i.active AND i.unit_code='UN' AND c.name='Eventos VR' AND NOT EXISTS(SELECT 1 FROM event_products ep WHERE ep.item_id=i.id)`)
+	}))
 	const portionSelect = `SELECT p.*,i.name AS product,e.name AS event_name,ep.regeneration,ep.allergens FROM packed_portions p JOIN product_skus s ON s.id=p.sku_id JOIN inventory_items i ON i.id=s.item_id JOIN events e ON e.id=p.event_id JOIN event_products ep ON ep.item_id=i.id`
 	mux.HandleFunc("GET /api/packed-portions", auth("stock", "read", func(w http.ResponseWriter, r *http.Request) {
 		eventID, _ := strconv.ParseInt(r.URL.Query().Get("event_id"), 10, 64)
