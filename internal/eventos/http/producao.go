@@ -56,7 +56,7 @@ func Registrar(mux *http.ServeMux, db *sql.DB, stock eventos.Estoque, auth Auth,
 		path, permission string
 		action           dominio.Operacao
 	}{
-		{"take-to-event", "movement_transfer", dominio.Levar}, {"return", "movement_transfer", dominio.Retornar}, {"thaw", "movement_entry", dominio.Descongelar}, {"serve", "movement_exit", dominio.Servir}, {"discard", "movement_exit", dominio.Descartar}, {"{id}/reprint", "movement_entry", dominio.Reimprimir},
+		{"take-to-event", "movement_transfer", dominio.Levar}, {"return", "movement_transfer", dominio.Retornar}, {"thaw", "movement_entry", dominio.Descongelar}, {"serve", "movement_exit", dominio.Servir}, {"discard", "movement_exit", dominio.Descartar}, {"reprint", "movement_entry", dominio.Reimprimir}, {"{id}/reprint", "movement_entry", dominio.Reimprimir},
 	} {
 		mux.HandleFunc("POST /api/packed-portions/"+route.path, auth(route.permission, "write", func(w http.ResponseWriter, r *http.Request) {
 			var req eventos.OperacaoReq
@@ -67,7 +67,7 @@ func Registrar(mux *http.ServeMux, db *sql.DB, stock eventos.Estoque, auth Auth,
 				http.Error(w, "Dados inválidos.", 400)
 				return
 			}
-			if route.action == dominio.Reimprimir {
+			if route.action == dominio.Reimprimir && route.path == "{id}/reprint" {
 				req.Codes = []string{"PE-" + r.PathValue("id")}
 			}
 			tx, e := db.BeginTx(r.Context(), nil)

@@ -93,7 +93,7 @@ Botão de alternância (filtro da contagem, atalho de período dos relatórios):
 ## 5. Navegação
 
 - **Cabeçalho:** logo e nome do sistema ("Gestão de Estoque") à esquerda, conta à direita, uma linha `--border` embaixo. O slogan aparece só na tela de entrada.
-- **Computador (≥ 900 px):** menu lateral fixo, na esquerda, separado do conteúdo por uma linha, com grupos: *Dia a dia* (Início, Estoque, Entrada, Caixas, Saída, Requisições, Transferir, Minha rota), *Cadastros* (Catálogo, Produtos, Patrimônio, Fichas técnicas, Locais e frota) e *Controle* (Cardápio, Expedição, Contagem de estoque, Relatórios, Administração). O nome do grupo fica em 14 px, `--text-muted`, sem caixa alta.
+- **Computador (≥ 900 px):** menu lateral fixo, na esquerda, separado do conteúdo por uma linha, com grupos: *Dia a dia* (Início, Estoque, Entrada, Caixas, Saída, Requisições, Transferir, Minha rota), *Cadastros* (Catálogo, Produtos, Patrimônio, Fichas técnicas, Locais e frota) e *Controle* (Eventos, Cadastro de eventos, Cardápio, Expedição, Contagem de estoque, Relatórios, Administração). O nome do grupo fica em 14 px, `--text-muted`, sem caixa alta.
 - **Celular (< 900 px):** barra superior com marca e conta; barra inferior com as ações do dia a dia e "Mais" para o resto.
 - O item da página atual (`aria-current="page"`) tem fundo `--brand-primary` e texto preto em peso 600, no menu lateral e na barra inferior. Os demais itens são texto preto sobre branco; sob o cursor, fundo `--surface-secondary`.
 - Quem não tem permissão não vê o item. A permissão real continua no servidor.
@@ -123,7 +123,18 @@ O texto da interface é o cartão de visita do sistema, e quem lê está trabalh
 11. **Título de tela: substantivo curto** ("Estoque", "Entrada"). Subtítulo: uma frase que diz para que serve a tela.
 12. **Mensagens do servidor valem o mesmo que as do front.** Tudo que o servidor devolve e pode aparecer na tela segue este guia. Se mudar um texto no servidor, confira se o JavaScript e os testes dependem dele.
 
+### Eventos VR
+Em Controle, Eventos separa Produzir, Ler QR e Situação. Usar a busca, grade, total, feedback local e fila de Caixas. Manter a câmera aberta na leitura em lote. Exibir contagens por produto e a próxima validade ativa em texto, em tabela a partir de 900 px e lista abaixo disso. Cadastro de eventos e produtos fica separado da operação.
+
 ### Glossário
+
+| Evitar em Eventos | Usar |
+|---|---|
+| Pacote, bandeja ou pote rastreado, embalagem como unidade rastreada | Porção embalada |
+| Expedir, despachar | Levar ao evento |
+| Ficha do produto para prazos e conservação | Cadastro do produto de evento |
+| Reaquecer, finalizar | Regenerar |
+
 
 | Evitar | Usar |
 |---|---|
