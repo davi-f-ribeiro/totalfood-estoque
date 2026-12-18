@@ -6,3 +6,6 @@
 !migrations/
 !migrations/**
 !Dockerfile
+
+!internal/
+!internal/**

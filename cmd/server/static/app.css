@@ -635,3 +635,6 @@ small{font-size:.875rem}
 #groupTree summary{cursor:pointer;padding:12px 0;font-weight:600}
 #groupTree p{margin:4px 0 8px 16px}
 #groupTree,#groupCreate{overflow-wrap:anywhere}
+
+.nav a[href="/eventos"]{--ico:url("/static/icons/cardapio.svg")}
+.nav a[href="/eventos/cadastro"]{--ico:url("/static/icons/catalogo.svg")}

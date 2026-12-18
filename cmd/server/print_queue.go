@@ -14,6 +14,7 @@ import (
 
 type printJob struct {
 	ID         int64  `json:"id"`
+	PortionID  *int64 `json:"packed_portion_id,omitempty"`
 	CrateID    *int64 `json:"crate_id,omitempty"` // nil para etiqueta de teste
 	Revision   int    `json:"revision"`
 	ZPL        string `json:"zpl"`
@@ -181,7 +182,7 @@ func (a *app) handlePrintDevices(w http.ResponseWriter, r *http.Request) {
   to_char(d.last_seen_at AT TIME ZONE 'America/Fortaleza','DD/MM/YYYY HH24:MI')
 FROM print_devices d
 LEFT JOIN LATERAL (SELECT status,created_at FROM print_jobs
-  WHERE device_id=d.id AND crate_id IS NULL ORDER BY id DESC LIMIT 1) t ON true
+  WHERE device_id=d.id AND crate_id IS NULL AND packed_portion_id IS NULL ORDER BY id DESC LIMIT 1) t ON true
 ORDER BY d.id`)
 	if err != nil {
 		log.Printf("printer list failed: %v", err)
@@ -215,9 +216,9 @@ func (a *app) handlePrintJobs(w http.ResponseWriter, r *http.Request) {
 	if err := expireStalePrintClaims(r.Context(), a.db); err != nil {
 		log.Printf("print queue expire failed: %v", err)
 	}
-	rows, err := a.db.QueryContext(r.Context(), `SELECT j.id,j.crate_id,j.revision,j.status,c.box_position,c.box_total,
-   i.name,COALESCE(j.last_error,'') FROM print_jobs j JOIN stock_crates c ON c.id=j.crate_id JOIN product_skus s ON s.id=c.sku_id
-   JOIN inventory_items i ON i.id=s.item_id ORDER BY j.id DESC LIMIT 100`)
+	rows, err := a.db.QueryContext(r.Context(), `SELECT j.id,j.crate_id,j.packed_portion_id,j.revision,j.status,COALESCE(c.box_position,p.position),COALESCE(c.box_total,p.position_total),
+   i.name,COALESCE(j.last_error,'') FROM print_jobs j LEFT JOIN stock_crates c ON c.id=j.crate_id LEFT JOIN packed_portions p ON p.id=j.packed_portion_id LEFT JOIN product_skus s ON s.id=COALESCE(c.sku_id,p.sku_id)
+   LEFT JOIN inventory_items i ON i.id=s.item_id WHERE c.id IS NOT NULL OR p.id IS NOT NULL ORDER BY j.id DESC LIMIT 100`)
 	if err != nil {
 		writeJSONError(w, 500, "Falha ao consultar fila.")
 		return
@@ -225,15 +226,24 @@ func (a *app) handlePrintJobs(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	jobs := []map[string]any{}
 	for rows.Next() {
-		var id, cid int64
+		var id int64
+		var cid, pid sql.NullInt64
 		var rev, pos, total int
 		var status, product, reason string
-		if err = rows.Scan(&id, &cid, &rev, &status, &pos, &total, &product, &reason); err != nil {
+		if err = rows.Scan(&id, &cid, &pid, &rev, &status, &pos, &total, &product, &reason); err != nil {
 			writeJSONError(w, 500, "Falha ao consultar fila.")
 			return
 		}
-		jobs = append(jobs, map[string]any{"id": id, "crate_id": cid, "crate_code": crateCode(cid), "revision": rev,
-			"status": status, "reason": reason, "product": product, "position": pos, "total": total})
+		job := map[string]any{"id": id, "revision": rev, "status": status, "reason": reason, "product": product, "position": pos, "total": total}
+		if cid.Valid {
+			job["crate_id"] = cid.Int64
+			job["crate_code"] = crateCode(cid.Int64)
+		}
+		if pid.Valid {
+			job["packed_portion_id"] = pid.Int64
+			job["portion_code"] = portionCode(pid.Int64)
+		}
+		jobs = append(jobs, job)
 	}
 	writeJSON(w, 200, map[string]any{"jobs": jobs})
 }
@@ -262,15 +272,18 @@ func (a *app) handlePrintClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var job printJob
-	var crateID sql.NullInt64
+	var crateID, portionID sql.NullInt64
 	err = tx.QueryRowContext(r.Context(), `WITH next_job AS (
    SELECT id FROM print_jobs WHERE status='PENDING' AND (device_id IS NULL OR device_id=$1)
    ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1
   )
   UPDATE print_jobs j SET status='CLAIMED',device_id=$1,claim_token_hash=$2,claimed_at=now(),
     claim_expires_at=now()+interval '5 minutes'
-  FROM next_job n WHERE j.id=n.id RETURNING j.id,j.crate_id,j.revision,j.zpl,j.status`, id, hashToken(token)).
-		Scan(&job.ID, &crateID, &job.Revision, &job.ZPL, &job.Status)
+  FROM next_job n WHERE j.id=n.id RETURNING j.id,j.crate_id,j.packed_portion_id,j.revision,j.zpl,j.status`, id, hashToken(token)).
+		Scan(&job.ID, &crateID, &portionID, &job.Revision, &job.ZPL, &job.Status)
+	if portionID.Valid {
+		job.PortionID = &portionID.Int64
+	}
 	if crateID.Valid {
 		job.CrateID = &crateID.Int64
 	}
@@ -362,7 +375,7 @@ func (a *app) handlePrintRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := a.db.ExecContext(r.Context(), `UPDATE print_jobs SET status='PENDING',claim_token_hash=NULL,claimed_at=NULL,claim_expires_at=NULL,last_error=NULL
-  WHERE id=$1 AND status IN ('UNCERTAIN','FAILED') AND revision=(SELECT revision FROM stock_crates WHERE id=crate_id)`, id)
+  WHERE id=$1 AND status IN ('UNCERTAIN','FAILED') AND revision=COALESCE((SELECT revision FROM stock_crates WHERE id=crate_id),(SELECT revision FROM packed_portions WHERE id=packed_portion_id AND status IN ('NA_CAMARA','EM_EVENTO')))`, id)
 	if err != nil {
 		writeJSONError(w, 500, "Falha ao reenfileirar.")
 		return
@@ -400,7 +413,7 @@ func (a *app) handlePrintRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	// Um teste que ainda não saiu não tem mais quem o imprima.
 	if _, err = tx.ExecContext(r.Context(), `UPDATE print_jobs SET status='CANCELLED',last_error='Impressora revogada'
-  WHERE device_id=$1 AND crate_id IS NULL AND status='PENDING'`, id); err != nil {
+  WHERE device_id=$1 AND crate_id IS NULL AND packed_portion_id IS NULL AND status='PENDING'`, id); err != nil {
 		log.Printf("printer revoke test cancel failed: %v", err)
 		writeJSONError(w, 500, "Não foi possível revogar a impressora.")
 		return
@@ -476,7 +489,7 @@ func (a *app) handlePrintTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var waiting bool
-	if err = tx.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM print_jobs WHERE device_id=$1 AND crate_id IS NULL
+	if err = tx.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM print_jobs WHERE device_id=$1 AND crate_id IS NULL AND packed_portion_id IS NULL
   AND status IN ('PENDING','CLAIMED'))`, id).Scan(&waiting); err != nil {
 		log.Printf("printer test pending check failed: %v", err)
 		writeJSONError(w, 503, "Fila indisponível.")

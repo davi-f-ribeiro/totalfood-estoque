@@ -43,6 +43,7 @@ func (e insufficientStockError) Error() string { return errInsufficientStock.Err
 func (e insufficientStockError) Unwrap() error { return errInsufficientStock }
 
 type movementRequest struct {
+	TargetLotID       int64  `json:"-"`
 	OperationID       string `json:"operation_id"`
 	SKUID             int64  `json:"sku_id"`
 	WarehouseID       int64  `json:"warehouse_id"`

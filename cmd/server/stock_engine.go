@@ -202,7 +202,7 @@ func createExitTx(ctx context.Context, tx *sql.Tx, req movementRequest, hash str
 		if err := tx.QueryRowContext(ctx, `INSERT INTO movement_lines (movement_id, sku_id, warehouse_id, direction, quantity, unit_cost) VALUES ($1,$2,$3,'OUT',$4,$5) RETURNING id`, m, req.SKUID, req.WarehouseID, quantity, s.AvgCost).Scan(&lineID); err != nil {
 			return 0, err
 		}
-		if err := allocateLots(ctx, tx, lineID); err != nil {
+		if err := allocateMovementLots(ctx, tx, lineID, req.TargetLotID); err != nil {
 			return 0, err
 		}
 		return m, nil
@@ -283,7 +283,7 @@ func createTransferTx(ctx context.Context, tx *sql.Tx, req movementRequest, hash
 		if err := tx.QueryRowContext(ctx, `INSERT INTO movement_lines (movement_id, sku_id, warehouse_id, direction, quantity, unit_cost) VALUES ($1,$2,$3,'IN',$4,$5) RETURNING id`, m, req.SKUID, req.ToWarehouseID, quantity, s.AvgCost).Scan(&inLineID); err != nil {
 			return 0, err
 		}
-		if err := allocateLots(ctx, tx, outLineID); err != nil {
+		if err := allocateMovementLots(ctx, tx, outLineID, req.TargetLotID); err != nil {
 			return 0, err
 		}
 		if err := createTransferLots(ctx, tx, outLineID, inLineID); err != nil {
@@ -346,6 +346,35 @@ WHERE ml.id=$1 AND ml.direction='IN'`, movementLineID)
 	return err
 }
 
+// allocateMovementLots is the canonical allocation entry point for stock
+// movements. A targeted allocation is available only to trusted Go callers.
+// The caller holds the same stock identity locks as generic FEFO allocation.
+func allocateMovementLots(ctx context.Context, tx *sql.Tx, lineID, lotID int64) error {
+	if lotID == 0 {
+		return allocateLots(ctx, tx, lineID)
+	}
+	result, err := tx.ExecContext(ctx, `
+INSERT INTO stock_lot_allocations(movement_line_id,stock_lot_id,quantity)
+SELECT ml.id,l.id,ml.quantity
+FROM movement_lines ml
+JOIN product_skus s ON s.id=ml.sku_id
+JOIN stock_lots l ON l.id=$2 AND l.item_id=ml.item_id
+ AND l.brand_id=s.brand_id AND l.warehouse_id=ml.warehouse_id
+WHERE ml.id=$1 AND ml.direction='OUT'
+ AND l.initial_quantity-COALESCE((SELECT sum(a.quantity) FROM stock_lot_allocations a WHERE a.stock_lot_id=l.id),0)>=ml.quantity`, lineID, lotID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errInsufficientStock
+	}
+	return nil
+}
+
 func allocateLots(ctx context.Context, tx *sql.Tx, movementLineID int64) error {
 	res, err := tx.ExecContext(ctx, `
 WITH target AS (
@@ -361,6 +390,7 @@ lot_balances AS (
     JOIN target t ON t.item_id=l.item_id AND t.brand_id=l.brand_id AND t.warehouse_id=l.warehouse_id
     LEFT JOIN stock_lot_allocations a ON a.stock_lot_id=l.id
     WHERE NOT EXISTS (SELECT 1 FROM stock_crates c WHERE c.stock_lot_id=l.id)
+      AND NOT EXISTS (SELECT 1 FROM packed_portions p WHERE p.stock_lot_id=l.id)
     GROUP BY l.id,l.received_at,l.expires_at,l.initial_quantity
     HAVING l.initial_quantity-COALESCE(sum(a.quantity),0) > 0
 ),
@@ -415,6 +445,16 @@ SELECT EXISTS (
 		}
 		if tracked {
 			return errCrateTrackedStock
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+            SELECT 1 FROM packed_portions p JOIN stock_lots l ON l.id=p.stock_lot_id
+            JOIN movement_lines ml ON ml.id=$1 JOIN product_skus s ON s.id=ml.sku_id
+            WHERE l.item_id=ml.item_id AND l.brand_id=s.brand_id AND l.warehouse_id=ml.warehouse_id
+        )`, movementLineID).Scan(&tracked); err != nil {
+			return err
+		}
+		if tracked {
+			return errPortionTrackedStock
 		}
 		return errors.New("lot allocation does not cover movement quantity")
 	}

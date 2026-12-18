@@ -25,6 +25,8 @@ type uiData struct {
 	CSRF               string
 	Page               string
 	Error              string
+	CanEvents          bool
+	CanEventsWrite     bool
 	CanStock           bool
 	CanEntry           bool
 	CanExit            bool
@@ -65,6 +67,8 @@ func (a *app) registerUIHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("POST /login", a.handleLoginForm)
 	mux.HandleFunc("GET /change-password", a.showChangePassword)
 	mux.HandleFunc("GET /home", a.uiPage("home", "Início", "stock", "read"))
+	mux.HandleFunc("GET /eventos", a.uiPage("eventos", "Eventos", "stock", "read"))
+	mux.HandleFunc("GET /eventos/cadastro", a.uiPage("eventos_cadastro", "Cadastro de eventos", "events", "read"))
 	mux.HandleFunc("GET /stock", a.uiPage("stock", "Estoque", "stock", "read"))
 	mux.HandleFunc("GET /reports", a.uiPage("reports", "Relatórios", "operations", "read"))
 	mux.HandleFunc("GET /entry", a.uiPage("movement", "Entrada", "movement_entry", "write"))
@@ -186,6 +190,8 @@ WHERE pp.profile_id=$1`, u.ProfileID)
 	canWarehouseAdmin := has("warehouses", "write")
 	return uiData{
 		Title: title, User: u, CSRF: csrf, Page: page,
+		CanEvents:          has("events", "read"),
+		CanEventsWrite:     has("events", "write"),
 		CanStock:           has("stock", "read"),
 		CanEntry:           has("movement_entry", "write"),
 		CanExit:            has("movement_exit", "write"),
