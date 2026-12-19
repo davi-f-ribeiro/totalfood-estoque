@@ -24,6 +24,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=512m --memory=1g --memory-swap=1g
           --health-cmd "pg_isready -U estoque -d estoque_test"
           --health-interval 2s
           --health-timeout 2s
