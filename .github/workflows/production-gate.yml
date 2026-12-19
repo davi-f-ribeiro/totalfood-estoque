@@ -19,6 +19,7 @@ jobs:
         image: postgres:17-alpine
         env:
           POSTGRES_DB: estoque_test
+          POSTGRES_INITDB_ARGS: "--set=max_wal_size=128MB --set=min_wal_size=32MB"
           POSTGRES_USER: estoque
           POSTGRES_PASSWORD: estoque_test
         ports:
